@@ -4,7 +4,7 @@ Ce dépôt contient un Cloudflare Worker pour recevoir et stocker les emails re�
 
 Structure:
 - `src/` : code source du worker
-- `wrangler.toml` : configuration pour Cloudflare Wrangler
+- `wrangler.jsonc` : configuration pour Cloudflare Wrangler
 - `src/schema.sql` : schéma D1 (table `emails`)
 
 Fonctionnalités principales:
@@ -13,7 +13,7 @@ Fonctionnalités principales:
 - Stocke un maximum d'informations d'un email dans une table D1
 
 Déploiement (exemple):
-1. Remplir `wrangler.toml` (remplacer `account_id`, `zone_id` et le binding D1)
+1. Remplir `wrangler.jsonc` (remplacer `account_id`, `zone_id` et le binding D1)
 2. Installer dépendances: `npm install`
 3. Déployer: `npm run deploy`
 

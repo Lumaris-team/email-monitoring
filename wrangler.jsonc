@@ -1,0 +1,44 @@
+{
+  "name": "email-monitoring",
+  "compatibility_date": "2026-08-10",
+  "account_id": "5b6797aa57ca0f90cef50399ebbdda59",
+  "workers_dev": false,
+  "zone_id": "58779ba4346f0bbfedba0574f3bf0598",
+
+  // Entry point for the Worker
+  "main": "src/index.ts",
+
+  "d1_databases": [
+    {
+      "binding": "SERVICES_EMAIL",
+      "database_name": "services_mail",
+      "database_id": "5269c612-421e-4d93-bfa2-ec69040123c5"
+    }
+  ],
+
+  // Routes: configure Email Routing to forward to this worker endpoint.
+  // Example route (adjust to your DNS / Email Routing settings):
+  "routes": [
+    { "pattern": "services.lumaris.fr.eu.org/*", "zone_id": "58779ba4346f0bbfedba0574f3bf0598" }
+  ],
+
+  // Email Routing bindings were removed to maintain compatibility with
+  // the currently installed Wrangler version. Re-add these sections
+  // after upgrading to Wrangler v4 if you need `[[email]]` /
+  // `[[send_email]]` blocks in `wrangler.toml`.
+
+  // Observability
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    }
+  }
+}
