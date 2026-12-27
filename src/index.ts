@@ -1,4 +1,5 @@
 import PostalMime from 'postal-mime';
+import { logInfo, logWarn, logError, errMsg } from './log.js';
 
 export interface Env {
   SERVICES_EMAIL: any;
@@ -246,13 +247,13 @@ export default {
         }
         // Inspect raw attachments collected from form
         try {
-          console.log('fetch() attachments raw', { count: attachmentsRaw.length, sample: attachmentsRaw.slice(0,3).map(a => ({ type: typeof a, keys: a && typeof a === 'object' ? Object.keys(a).slice(0,5) : null })) });
+          logInfo('email.attachments.raw', { count: attachmentsRaw.length, sample: attachmentsRaw.slice(0,3).map(a => ({ type: typeof a, keys: a && typeof a === 'object' ? Object.keys(a).slice(0,5) : null })) });
         } catch (e) {
-          console.log('fetch() attachments raw cannot stringify', e);
+          logWarn('email.attachments.raw_unserializable', { error: errMsg(e) });
         }
         // process attachments into { base64, format, name, size }
         payload.attachments = await processAttachmentsArray(attachmentsRaw);
-        console.log('fetch() attachments processed', { count: payload.attachments.length, sample: payload.attachments.slice(0,3) });
+        logInfo('email.attachments.processed', { count: payload.attachments.length, sample: payload.attachments.slice(0,3) });
         // capture headers if sent as a field
         const headersField = form.get('headers')?.toString();
         if (headersField) {
@@ -260,6 +261,7 @@ export default {
         }
       }
     } catch (e) {
+      logWarn('email.payload.invalid', { error: errMsg(e) });
       return new Response('Invalid payload', { status: 400 });
     }
 
@@ -294,17 +296,16 @@ export default {
       ];
 
       const placeholderCount = (insertSql.match(/\?/g) || []).length;
-      console.log('D1 INSERT starting', { id, received_at, subdomain, messageId: payload.messageId, placeholderCount, paramsLength: params.length });
       if (placeholderCount !== params.length) {
-        console.error('D1 INSERT parameter count mismatch', { placeholderCount, paramsLength: params.length });
+        logError('email.store.failed', { reason: 'param_mismatch', placeholderCount, paramsLength: params.length, id });
         return new Response('Internal Server Error', { status: 500 });
       }
 
       const res = await stmt.bind(...params).run();
-      console.log('D1 INSERT result', res);
+      logInfo('email.stored', { id, subdomain, messageId: payload.messageId, size, changes: res?.meta?.changes ?? null });
       return new Response(JSON.stringify({ ok: true, id, res }), { status: 201, headers: { 'content-type': 'application/json' } });
     } catch (e) {
-      console.error('D1 INSERT error', e);
+      logError('email.store.failed', { id, subdomain, error: errMsg(e) });
       return new Response('Internal Server Error', { status: 500 });
     }
   }
@@ -315,7 +316,7 @@ export default {
     try {
       // Quick diagnostics: ensure the D1 binding is present in `env`.
       if (!env || !env.SERVICES_EMAIL) {
-        console.error('email() handler: D1 binding `SERVICES_EMAIL` missing on env', Object.keys(env || {}));
+        logError('email.handler.failed', { reason: 'SERVICES_EMAIL binding missing' });
         return;
       }
       const toField = Array.isArray(message.to) ? (message.to[0] || '') : (message.to || '');
@@ -359,16 +360,16 @@ export default {
       try {
         const parsedAttachments = Array.isArray(parsedEmail.attachments) ? parsedEmail.attachments : [];
         if (Array.isArray(parsedAttachments)) {
-          console.log('email() attachments raw', { count: parsedAttachments.length, sample: parsedAttachments.slice(0,3).map((a: any) => ({ keys: a && typeof a === 'object' ? Object.keys(a).slice(0,5) : null, filename: a?.filename || a?.name || null, contentType: a?.contentType || a?.mimeType || null })) });
+          logInfo('email.attachments.mime_raw', { count: parsedAttachments.length, sample: parsedAttachments.slice(0,3).map((a: any) => ({ keys: a && typeof a === 'object' ? Object.keys(a).slice(0,5) : null, filename: a?.filename || a?.name || null, contentType: a?.contentType || a?.mimeType || null })) });
         } else {
-          console.log('email() attachments raw (non-array)', { type: typeof parsedAttachments, sample: parsedAttachments });
+          logInfo('email.attachments.mime_raw', { non_array: true, type: typeof parsedAttachments });
         }
       } catch (e) {
-        console.log('email() attachments raw cannot stringify', e);
+        logWarn('email.attachments.mime_raw_unserializable', { error: errMsg(e) });
       }
       // Process attachments into full objects with base64 (or "Attachment too large")
       const sanitizedAttachments = await processAttachmentsArray(parsedEmail.attachments || []);
-      console.log('email() attachments processed', { count: sanitizedAttachments.length, sample: sanitizedAttachments.slice(0,3) });
+      logInfo('email.attachments.processed', { count: sanitizedAttachments.length, sample: sanitizedAttachments.slice(0,3) });
 
       // Ensure raw is a string (Email Routing may supply a ReadableStream)
       let rawString = '';
@@ -425,19 +426,17 @@ export default {
           subdomain,
         ];
         const placeholderCount = (insertSql.match(/\?/g) || []).length;
-        console.log('email() D1 INSERT starting', { id, received_at, subdomain, messageId, placeholderCount, paramsLength: params.length });
         if (placeholderCount !== params.length) {
-          console.error('email() D1 parameter count mismatch', { placeholderCount, paramsLength: params.length });
+          logError('email.store.failed', { reason: 'param_mismatch', placeholderCount, paramsLength: params.length, id });
         } else {
           const res = await stmt.bind(...params).run();
-          console.log('email() D1 INSERT result', { id, res });
+          logInfo('email.stored', { id, subdomain, messageId, size, changes: res?.meta?.changes ?? null });
         }
       } catch (innerErr) {
-        const ie: any = innerErr;
-        console.error('email() D1 INSERT failed', ie && ie.message ? ie.message : ie, ie && ie.stack ? ie.stack : 'no-stack');
+        logError('email.store.failed', { id, subdomain, error: errMsg(innerErr) });
       }
     } catch (e) {
-      console.error('email() handler error', e);
+      logError('email.handler.failed', { error: errMsg(e) });
     }
   }
 }
