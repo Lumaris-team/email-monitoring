@@ -3,7 +3,27 @@ import { logInfo, logWarn, logError, errMsg } from './log.js';
 
 export interface Env {
   SERVICES_EMAIL: any;
+  // Wrangler secret. HTTP ingestion stays closed while it is not configured.
+  EMAIL_INGEST_TOKEN?: string;
 }
+
+const MAX_BODY = 25 * 1024 * 1024;
+
+// Email Routing uses the email() handler and never this HTTP route, which is
+// public: only a caller holding the shared token may write to the mailbox.
+async function isAuthorized(request: Request, env: Env) {
+  const expected = env.EMAIL_INGEST_TOKEN;
+  if (typeof expected !== 'string' || expected.length < 32) return false;
+  const encoder = new TextEncoder();
+  const [a, b] = await Promise.all([request.headers.get('authorization') || '', `Bearer ${expected}`]
+    .map(async value => new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value)))));
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+// Never log the content or the name of an attachment.
+const attachmentSummary = (list: any[]) => list.slice(0, 3).map(a => ({ format: a?.format ?? null, size: a?.size ?? null }));
 
 function subdomainFromHost(host: string) {
   if (!host) return '';
@@ -205,9 +225,11 @@ async function processAttachmentsArray(arr: any[]): Promise<any[]> {
 
 export default {
   async fetch(request: Request, env: Env) {
+    if (!(await isAuthorized(request, env))) return new Response(null, { status: 404 });
     if (request.method !== 'POST') {
       return new Response('Method Not Allowed', { status: 405 });
     }
+    if (Number(request.headers.get('content-length')) > MAX_BODY) return new Response(null, { status: 413 });
 
     const host = request.headers.get('host') || '';
     const subdomain = subdomainFromHost(host);
@@ -253,7 +275,7 @@ export default {
         }
         // process attachments into { base64, format, name, size }
         payload.attachments = await processAttachmentsArray(attachmentsRaw);
-        logInfo('email.attachments.processed', { count: payload.attachments.length, sample: payload.attachments.slice(0,3) });
+        logInfo('email.attachments.processed', { count: payload.attachments.length, sample: attachmentSummary(payload.attachments) });
         // capture headers if sent as a field
         const headersField = form.get('headers')?.toString();
         if (headersField) {
@@ -303,7 +325,7 @@ export default {
 
       const res = await stmt.bind(...params).run();
       logInfo('email.stored', { id, subdomain, messageId: payload.messageId, size, changes: res?.meta?.changes ?? null });
-      return new Response(JSON.stringify({ ok: true, id, res }), { status: 201, headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify({ ok: true, id }), { status: 201, headers: { 'content-type': 'application/json' } });
     } catch (e) {
       logError('email.store.failed', { id, subdomain, error: errMsg(e) });
       return new Response('Internal Server Error', { status: 500 });
@@ -369,7 +391,7 @@ export default {
       }
       // Process attachments into full objects with base64 (or "Attachment too large")
       const sanitizedAttachments = await processAttachmentsArray(parsedEmail.attachments || []);
-      logInfo('email.attachments.processed', { count: sanitizedAttachments.length, sample: sanitizedAttachments.slice(0,3) });
+      logInfo('email.attachments.processed', { count: sanitizedAttachments.length, sample: attachmentSummary(sanitizedAttachments) });
 
       // Ensure raw is a string (Email Routing may supply a ReadableStream)
       let rawString = '';
