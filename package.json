@@ -5,15 +5,14 @@
   "scripts": {
     "dev": "wrangler dev",
     "build": "tsc",
-    "wrangler:build": "wrangler build",
     "predeploy": "npm run build",
-    "deploy": "npm run wrangler:build && wrangler publish"
+    "deploy": "wrangler deploy"
   },
   "devDependencies": {
-    "typescript": "^5.0.0",
-    "wrangler": "^3.0.0"
+    "typescript": "^5.9.3",
+    "wrangler": "^4.177.0"
   },
   "dependencies": {
-    "postal-mime": "^3.0.0"
+    "postal-mime": "^3.0.1"
   }
 }
