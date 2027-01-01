@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "build": "tsc",
+    "test": "node --test src/*.test.mjs",
     "predeploy": "npm run build",
     "deploy": "wrangler deploy"
   },
